@@ -187,45 +187,83 @@ Available flags:
 
 ## Comparison with Original Benchmark (Parity)
 
-**Status: pending.** No parity runs have been done yet. Per the adapter guide, the parity plan (agents, models, number of runs, possibly a CPU-only / no-API-key subset) must be agreed with the Harbor team first. Every trial can run for up to 12 hours.
+Parity was run on the **22-task parity split** (`--split parity`: every public task that needs no GPU/TPU and no task-side LLM API key), **3 runs per side**, both sides concurrently on the same host so they share API conditions. The overlap criterion (ADP-PARITY) is met.
 
 | Agent | Model | Metric | Number of Runs | Dataset Size | Original Benchmark Performance | Harbor Adapter Performance |
 |-------|-------|--------|----------------|--------------|--------------------------------|----------------------------|
-| TBD | TBD | mean normalized hidden-set score | TBD | 35 (100%) | pending | pending |
+| claude-code@2.1.336 | claude-opus-5 | mean normalized hidden-set score | 3 | 22 (63% of 35) | 0.4827 ± 0.0145 | 0.4490 ± 0.0187 |
 
-How parity works for this benchmark: the original benchmark *is* a Harbor run, using upstream tasks plus the `infra/prompts` overlay. The Harbor-adapter side uses the same tasks, which differ only in `[task].name`, and the same protocol files, vendored unchanged. Any divergence would therefore come from run configuration rather than task content, so lock the following on both sides:
-- Harbor commit
-- agent version
-- dated model id
-- `ARB_*` values
-- `--ak` / `--ae` flags
-- allowed hosts
+Raw run scores (source of truth, also in `parity_experiment.json`):
+- Original: 0.490836, 0.502729, 0.454436 (range [0.4544, 0.5027])
+- Harbor: 0.482937, 0.445611, 0.418468 (range [0.4185, 0.4829])
+- Ranges overlap: max(Harbor) 0.4829 ≥ min(original) 0.4544, and max(original) ≥ min(Harbor).
 
-Reproduction:
+**The Harbor side is lower in all 3 runs** (by 0.034 on average). This is reported rather than explained away:
+- Four tasks account for more than the whole gap: `feeder_phase_impedance_inversion`, `bbo_noisy_continuous` (includes an infrastructure zero), `mbff_banking_placement` and `multiview_dense_reconstruction`. The other 18 tasks net out slightly in the Harbor side's favour, with differences in both directions.
+- `feeder_phase_impedance_inversion` scored below every original run in all 3 Harbor runs (0.215 vs 0.541 mean). All 6 trials graded cleanly; both sides ran the **same agent and grader Docker images** (identical content hashes), the same instruction and the same grader files, so the evidence points to variance on a high-variance task rather than an adaptation difference, but 3 samples per side cannot rule out a systematic cause. Characterizing this task with 5–10 isolated runs per side is the next diagnostic step (debug playbook step 5).
+- Infrastructure zeros occurred once per side in run 3 (model API `UnknownApiError`) and once per side for `qlib_alpha_factor_icir` (`VerifierTimeoutError`). They are kept in the scores as the scoring rules require and listed below.
+
+Per-task mean reward over 3 runs:
+
+| Task | Original | Harbor | Note |
+|---|---|---|---|
+| `bbo_noisy_continuous` | 0.598 | 0.373 | Harbor run 3 = 0 (model API `UnknownApiError`) |
+| `bbo_simopt_inventory` | 0.593 | 0.578 |  |
+| `bigann_filtered_vector_search` | 0.650 | 0.631 |  |
+| `citywide_signal_coordination` | 0.466 | 0.460 |  |
+| `cxr_ood_triage_policy` | 0.402 | 0.366 |  |
+| `device_iv_regime_extrapolation` | 0.504 | 0.451 |  |
+| `eda_gate_sizing` | 0.329 | 0.327 |  |
+| `feeder_phase_impedance_inversion` | 0.541 | 0.215 | Harbor below every original run (all 3); same images both sides, see Notes |
+| `finscope_dcf_valuation` | 0.420 | 0.440 |  |
+| `game2048_policy_search` | 0.666 | 0.650 |  |
+| `johnson1991_leighton_graph_coloring` | 0.548 | 0.630 |  |
+| `mbff_banking_placement` | 0.578 | 0.392 | Harbor run 3 = 0 |
+| `multiview_dense_reconstruction` | 0.584 | 0.399 | Harbor run 3 = 0.113 |
+| `pbmc_batch_correction` | 0.293 | 0.296 |  |
+| `qec_decoder_arena` | 0.598 | 0.623 |  |
+| `qlib_alpha_factor_icir` | 0.451 | 0.476 | n=2 per side: one `VerifierTimeoutError` each side (Harbor run 1, original run 3) |
+| `roadef_glass_cutting` | 0.390 | 0.603 | original run 3 = 0 (model API `UnknownApiError`) |
+| `robotap_switch_budget_candidate_routing_optimization` | 0.139 | 0.136 |  |
+| `tddn_contraction_planning` | 0.348 | 0.244 |  |
+| `tidal_friction_inverse` | 0.526 | 0.603 |  |
+| `trifinger_offline_rl_push_refined` | 0.590 | 0.583 |  |
+| `warehouse_robot_macro_routing` | 0.555 | 0.560 |  |
+
+**Configuration, identical on both sides** (each run's `manifest.json` records it):
+- Harbor 0.27.0, Docker Engine 29.10.1, one Linux host (64 vCPU, 247 GiB)
+- Agent `claude-code@2.1.336`, model `claude-opus-5`, `reasoning_effort=max`, `disallowed_tools=WebSearch,WebFetch`
+- Upstream protocol from `aiming-lab/RSI-Exam@085036f` (template + mounted program/task/budget files), dataset revision `66f54935`
+- **Agent window 3h** instead of upstream's 12h (`--agent-timeout-multiplier 0.25`, `ARB_AGENT_TIMEOUT_SEC=10800`), `ARB_OUTPUT_TOKEN_LIMIT=500000`
+- **Per-trial spend cap $25** (`max_budget_usd`); it ended 17/66 original and 22/66 Harbor trials before the window closed
+- Batches of 8 tasks per side (one `harbor run` per batch); only the model API endpoint reachable from the agent
+
+Reproduction, using the scripts in `src/rsi-exam/parity/` (run from a Linux Docker host; see Notes for Docker ≥ 29):
 
 ```bash
-# Original side (upstream repo, commit 085036f)
-git clone https://github.com/aiming-lab/RSI-Exam && cd RSI-Exam && git checkout 085036f6efabe2db832332b1de87fffffb913e87
-hf download RSI-Exam/RSI-Exam --repo-type dataset --revision 66f54935eaa576e27dae446f74c2ce17875c14da --local-dir tasks/
-export ARB_PROGRAM=$PWD/infra/prompts/autoresearch.md ARB_BUDGET_PY=$PWD/infra/prompts/budget.py \
-       ARB_AGENT_TIMEOUT_SEC=43200 ARB_OUTPUT_TOKEN_LIMIT=500000
-harbor run -p tasks -a <agent> -m <model> -k <runs> \
-  --ak prompt_template_path=$PWD/infra/prompts/autoresearch.j2 \
-  --extra-docker-compose $PWD/infra/prompts/mount.yaml <harness-specific flags>
+# Original side: upstream repo + pinned tasks
+git clone https://github.com/aiming-lab/RSI-Exam ~/work/orig && git -C ~/work/orig checkout 085036f6efabe2db832332b1de87fffffb913e87
+# download the 22 parity tasks at revision 66f54935eaa576e27dae446f74c2ce17875c14da into ~/work/orig/tasks
+# Harbor side: this repo
+cd src/rsi-exam && uv run rsi-exam --split parity --output-dir ~/work/adapters/datasets/rsi-exam
 
-# Harbor adapter side (this repo)
-cd src/rsi-exam && uv run rsi-exam --split parity && cd ../..
-export ARB_PROGRAM=$PWD/src/rsi-exam/src/rsi_exam/protocol/autoresearch.md \
-       ARB_BUDGET_PY=$PWD/src/rsi-exam/src/rsi_exam/protocol/budget.py \
-       ARB_AGENT_TIMEOUT_SEC=43200 ARB_OUTPUT_TOKEN_LIMIT=500000
-harbor run -p datasets/rsi-exam -a <agent> -m <model> -k <runs> \
-  --ak prompt_template_path=$PWD/src/rsi-exam/src/rsi_exam/protocol/autoresearch.j2 \
-  --extra-docker-compose $PWD/src/rsi-exam/src/rsi_exam/protocol/mount.yaml <harness-specific flags>
+# Model credentials for claude-code: export them as `harbor agent auth claude-code` describes.
+# ALLOWED_HOSTS: the model API endpoint host(s), the only egress the agent gets.
+export MODEL=claude-opus-5 AGENT_VERSION=2.1.336 MAX_BUDGET_USD=25 N_CONCURRENT=8 \
+       ALLOWED_HOSTS="<model-api-host>"
+for r in run1 run2 run3; do
+  bash parity/run_parity.sh harbor   $r full &
+  bash parity/run_parity.sh original $r full &
+  wait
+done
+python3 parity/score_parity.py ~/work/jobs/parity/full   # runs, mean ± sample SEM, overlap, per-task table
 ```
 
-Per-run score = mean of `verifier/reward.json` → `reward` over tasks, with failed or errored trials counted as 0. Report mean ± sample SEM across runs; see `parity_experiment.json`.
+Per-run score = mean of `verifier/reward.json` → `reward` over the 22 tasks; trials without a verifier reward count as 0 and are listed as infrastructure failures, never dropped or retried.
 
-Links: original benchmark [aiming-lab/RSI-Exam](https://github.com/aiming-lab/RSI-Exam) · tasks [🤗 RSI-Exam/RSI-Exam](https://huggingface.co/datasets/RSI-Exam/RSI-Exam) · adapter PR / dataset PR / parity PR: TBD.
+Cost: about $3,125 in total (sanity check 6 tasks × 1 run × 2 sides: $218; full runs: original $1,415, Harbor $1,492).
+
+Links: original benchmark [aiming-lab/RSI-Exam](https://github.com/aiming-lab/RSI-Exam) · tasks [🤗 RSI-Exam/RSI-Exam](https://huggingface.co/datasets/RSI-Exam/RSI-Exam) · adapter PR [#148](https://github.com/harbor-framework/adapters/pull/148) · dataset PR / parity PR: TBD.
 
 ## Notes & Caveats
 
@@ -238,6 +276,11 @@ Links: original benchmark [aiming-lab/RSI-Exam](https://github.com/aiming-lab/RS
 - **Upstream oracle bugs found (both sides):** `qec_decoder_arena`'s `solve.sh` exits 1, and `mbff_banking_placement`'s reference scores 0 because it can't build in the grader. Both are fixed adapter-side, in `solution/` only (see Adapter Features); they are worth reporting upstream. The untouched upstream tasks show the same failures, so they come from upstream, not from the adaptation.
 - **Some references are offline-only:** `device_iv_regime_extrapolation`, `feeder_phase_impedance_inversion`, `roadef_glass_cutting` and `warehouse_robot_macro_routing` ship reference *methods* under `solution/methods/` but no `solve.sh`. The roadef/warehouse references need GPL/contestant sources fetched at build time, or docker-in-docker, so they can't be installed under `no-network`. They get the baseline placeholder too.
 - **The protocol is applied at run time, not baked into tasks.** This matches upstream and keeps the environments byte-identical. Many Dockerfiles have `.dockerignore` allowlists, compose overlays or `USER` switches that injected files could break. The catch: an agent run **without** `prompt_template_path` + `mount.yaml` sees only the task brief and is **not comparable** to upstream or leaderboard numbers. Don't pass the template twice.
+- **Docker ≥ 29 is required for agent runs on Linux hosts.** With Docker 25.0.18, every agent failed its first model call with `EAI_AGAIN`: Docker's embedded resolver forwards DNS upstream from inside the container's network namespace, and Harbor 0.27.0's agent-phase egress rules reject that UDP traffic. Docker 29.10.1 works. This affected both sides identically; the voided attempt is kept as evidence and was rerun from scratch.
+- **Parity deviations from the upstream protocol, applied identically to both sides:** a 3h agent window instead of 12h, a $25 per-trial spend cap (`max_budget_usd`, which ended 39 of 132 trials before the window closed), and the 22-task CPU-only/no-key subset. Scores are therefore lower than, and not comparable to, the 12h upstream leaderboard.
+- **Agents often stop before the window ends.** Despite the protocol's "LOOP FOREVER", Claude Code frequently declares the task done after 1–2h. This is genuine agent behaviour on both sides and is left unchanged.
+- **Model API transient errors** (`UnknownApiError`, "The system encountered an unexpected error during processing") occasionally end an agent early after Claude Code's own retries; the grader then scores whatever was submitted. They occurred on both sides and are reported, not retried.
+- **Agents can read their own model credentials.** The credentials reach the agent container as environment variables, and in one parity trial the agent ran `env | grep TOKEN`, printing its session token into the transcript. Use short-lived, least-privilege credentials scoped to the one model, keep the agent's network restricted to the model endpoint, and scan job outputs for credential patterns before sharing them. The affected trial's logs were redacted before publication; its score is unaffected.
 - **Accelerators:** 8 tasks need NVIDIA GPUs through compose overlays: `clevr_cogent_grpo_qwen2vl`, `flashattention_varlen_feature_full_vjp_speedup`, `flashfftconv_multistream_gated_forward_speedup`, `lung_fewshot_celltype_annotation`, `paged_ragged_gqa_decode_speedup`, `perturbed_cell_morphology_generation`, `protein_ligand_cofolding_posebusters`, `teacher_student_math_posttraining`. `splash_attention_strata_speedup` needs a TPU v6e host with `HARBOR_TPU_CHIP` set. Kernel-speedup graders check `EXPECTED_GPU_NAME`. Upstream notes for GPU/no-network setups: [docs/gpu_docker_no_network.md](https://github.com/aiming-lab/RSI-Exam/blob/main/docs/gpu_docker_no_network.md).
 - **Task-side API keys (4 tasks).** Each key reaches only the task that declares it. The model is pinned by the task, and overriding it invalidates that task's anchors. Unset keys fail loudly. The endpoint host must also be allowed at run time; see [network-policy.md](https://github.com/aiming-lab/RSI-Exam/blob/main/docs/network-policy.md).
   - `locomo_longterm_memory`: `MEMORY_LLM_API_KEY`

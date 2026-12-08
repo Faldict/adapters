@@ -1,7 +1,9 @@
 [
   {
     "adapter_name": "rsi-exam",
-    "adapter_builders": ["Jack Wang (faldict@ucsc.edu)"],
+    "adapter_builders": [
+      "Jack Wang (faldict@ucsc.edu)"
+    ],
     "original_benchmark": [
       {
         "split": "public",
@@ -24,7 +26,9 @@
         "split": "private",
         "size": 53,
         "harness": "agent",
-        "supported_agents": ["None"],
+        "supported_agents": [
+          "None"
+        ],
         "adaptable": false,
         "notes": "Held back by the RSI-Exam authors (contact@rsi-exam.ai). If provided locally, the adapter can convert it via --source-dir."
       }
@@ -33,14 +37,20 @@
       {
         "split": "public",
         "adapted_benchmark_size": 35,
-        "parity_benchmark_size": null,
-        "parity_sampling_rate": null,
+        "parity_benchmark_size": 22,
+        "parity_sampling_rate": 0.6286,
         "registry_benchmark_size": null,
-        "added_agents": ["None"],
-        "parity_matching_agents": [],
-        "parity_unmatching_agents": null,
-        "parity_costs": null,
-        "notes": "Tasks copied verbatim; only [task].name is rewritten to rsi-exam/<task_id>. 25 tasks receive a baseline (no-op) solve.sh (24 without an upstream oracle, plus qec_decoder_arena whose upstream oracle cannot run); mbff_banking_placement's upstream oracle gets a prebuild fix. Oracle verified on both sides on the 22 CPU-only tasks: 21/22 identical rewards. Parity pending coordination with the Harbor team (12h/task agent budget; 9 tasks need accelerators (8 NVIDIA GPU, 1 TPU v6e), 4 need task-side LLM API keys)."
+        "added_agents": [
+          "None"
+        ],
+        "parity_matching_agents": [
+          "claude-code@2.1.336+claude-opus-5"
+        ],
+        "parity_unmatching_agents": [
+          "None"
+        ],
+        "parity_costs": "$3125",
+        "notes": "Tasks copied verbatim; only [task].name is rewritten to rsi-exam/<task_id>. 25 tasks receive a baseline (no-op) solve.sh (24 without an upstream oracle, plus qec_decoder_arena whose upstream oracle cannot run); mbff_banking_placement's upstream oracle gets a prebuild fix. Oracle verified on both sides on the 22 CPU-only tasks: 21/22 identical rewards. Parity on the 22-task --split parity subset (CPU-only, no task-side keys), 3 runs per side, range overlap met; see parity_experiment.json and README for the per-task analysis."
       }
     ]
   }
