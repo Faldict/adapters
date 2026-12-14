@@ -200,7 +200,7 @@ Raw run scores (source of truth, also in `parity_experiment.json`):
 
 **The Harbor side is lower in all 3 runs** (by 0.034 on average). This is reported rather than explained away:
 - Four tasks account for more than the whole gap: `feeder_phase_impedance_inversion`, `bbo_noisy_continuous` (includes an infrastructure zero), `mbff_banking_placement` and `multiview_dense_reconstruction`. The other 18 tasks net out slightly in the Harbor side's favour, with differences in both directions.
-- `feeder_phase_impedance_inversion` scored below every original run in all 3 Harbor runs (0.215 vs 0.541 mean). All 6 trials graded cleanly; both sides ran the **same agent and grader Docker images** (identical content hashes), the same instruction and the same grader files, so the evidence points to variance on a high-variance task rather than an adaptation difference, but 3 samples per side cannot rule out a systematic cause. Characterizing this task with 5–10 isolated runs per side is the next diagnostic step (debug playbook step 5).
+- `feeder_phase_impedance_inversion` scored below every original run in all 3 Harbor runs (0.215 vs 0.541 mean). Both sides ran the **same agent and grader Docker images** (identical content hashes), the same instruction and the same grader files. To check for a systematic cause, 4 extra isolated trials per side were run (one trial per job, same configuration, all started together): original 0.3489, 0.6016, 0.6274, 0.4377 (**0.5039 ± 0.0666**) vs Harbor 0.6758, 0.6779, 0.5891, 0.0626 (**0.5013 ± 0.1477**). The means match and the ranges overlap; 4 of the 8 trials hit the $25 cap (2 per side) and all 8 graded cleanly. The earlier gap on this task is attributed to variance on a high-variance task, not to the adaptation. These diagnostic trials are not included in the parity scores above.
 - Infrastructure zeros occurred once per side in run 3 (model API `UnknownApiError`) and once per side for `qlib_alpha_factor_icir` (`VerifierTimeoutError`). They are kept in the scores as the scoring rules require and listed below.
 
 Per-task mean reward over 3 runs:
@@ -214,7 +214,7 @@ Per-task mean reward over 3 runs:
 | `cxr_ood_triage_policy` | 0.402 | 0.366 |  |
 | `device_iv_regime_extrapolation` | 0.504 | 0.451 |  |
 | `eda_gate_sizing` | 0.329 | 0.327 |  |
-| `feeder_phase_impedance_inversion` | 0.541 | 0.215 | Harbor below every original run (all 3); same images both sides, see Notes |
+| `feeder_phase_impedance_inversion` | 0.541 | 0.215 | Harbor below every original run (all 3); 4 extra isolated runs per side match (0.504 vs 0.501), see Notes |
 | `finscope_dcf_valuation` | 0.420 | 0.440 |  |
 | `game2048_policy_search` | 0.666 | 0.650 |  |
 | `johnson1991_leighton_graph_coloring` | 0.548 | 0.630 |  |
