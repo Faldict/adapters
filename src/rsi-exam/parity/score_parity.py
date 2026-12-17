@@ -3,10 +3,16 @@
 
     score_parity.py ~/work/jobs/parity/full          # expects <side>/<run>/<job>/<trial>/result.json
 
-Per-run score = mean hidden-set reward over the selected tasks. Genuine agent failures
-(including agent timeouts) keep whatever the verifier scored; trials with no verifier
-reward count as 0 and are listed separately as infrastructure failures, never silently
-dropped or retried. Mean and *sample* SEM are computed from the raw run arrays.
+Per-run score = mean hidden-set reward over the run's *valid* trials. Genuine agent
+outcomes keep whatever the verifier scored: agent timeouts, the per-trial spend cap
+(NonZeroAgentExitCodeError) and any other scored agent failure all count. A trial is
+*excluded* from its run mean (not counted as 0) when the harness or model provider,
+not the agent, failed: its exception type is in INFRA_EXCEPTIONS (even if the verifier
+still produced a number), it has no verifier reward, or the task has no result at all.
+Excluded trials are listed with their trial directory, each run's valid count is
+printed, and any run with exclusions is flagged INCOMPLETE before the overlap verdict.
+Nothing is silently dropped or retried. Mean and *sample* SEM are computed from the
+per-run scores.
 """
 
 from __future__ import annotations
@@ -18,15 +24,16 @@ import os
 import statistics as st
 import sys
 
-# Exceptions that mean the harness, not the agent, failed (verifier never produced a
-# trustworthy reward). Agent-side outcomes (e.g. AgentTimeoutError) are genuine results.
-# Names as raised by Harbor 0.27.0. ApiError (model API failure, e.g. rate limiting) is
-# counted as infrastructure so it is surfaced for diagnosis rather than read as a score.
+# Exceptions that mean the harness or the model provider, not the agent, failed, so the
+# verifier's number (if any) is not a trustworthy measurement of the agent. Names as
+# raised by Harbor 0.27.0 (harbor/agents/installed/base.py and the trial/verifier
+# errors). Deliberately NOT here: AgentTimeoutError, plain NonZeroAgentExitCodeError
+# (how the per-trial spend cap ends a run), OutputTokenExceededError,
+# ContextWindowExceededError and AgentSafetyRefusalError; those are agent outcomes.
 INFRA_EXCEPTIONS = {
+    # harness / environment / verifier
     "AddTestsDirError",
     "AgentSetupTimeoutError",
-    "ApiError",
-    "UnknownApiError",
     "DownloadVerifierDirError",
     "EnvironmentStartTimeoutError",
     "HealthcheckError",
@@ -38,16 +45,31 @@ INFRA_EXCEPTIONS = {
     "TransferError",
     "VerifierOutputParseError",
     "VerifierTimeoutError",
+    # model provider / API transport
+    "ApiError",
+    "ApiConnectionClosedError",
+    "ApiInternalServerError",
+    "ApiOverloadedError",
+    "ApiProviderResourceNotFoundError",
+    "ApiRateLimitError",
+    "ApiResponseStalledError",
+    "ApiUsageLimitError",
+    "UnknownApiError",
+    "AgentAuthenticationError",
+    "ModelNotFoundError",
+    "NetworkConnectionError",
 }
 
 
 def load_run(run_dir: str) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    for path in glob.glob(os.path.join(run_dir, "*", "*", "result.json")):
+    for path in sorted(glob.glob(os.path.join(run_dir, "*", "*", "result.json"))):
         r = json.load(open(path))
         task = os.path.basename(r["config"]["task"]["path"])
         rewards = (r.get("verifier_result") or {}).get("rewards") or {}
         exc = (r.get("exception_info") or {}).get("exception_type") or ""
+        if task in out:
+            print(f"WARNING: {run_dir}: more than one result for {task}; using {path}")
         out[task] = {"reward": rewards.get("reward"), "exception": exc, "trial": os.path.dirname(path)}
     return out
 
@@ -70,34 +92,42 @@ def main(root: str) -> None:
         sys.exit(f"no results under {root}")
 
     summary = {}
+    incomplete = []
     for side, runs in sides.items():
-        scores, infra = [], []
+        scores, excluded, counts = [], [], []
         for name, run in runs.items():
             vals = []
             for t in tasks:
                 rec = run.get(t)
                 if rec is None:
-                    infra.append((name, t, "missing"))
-                    vals.append(0.0)
-                    continue
-                if rec["reward"] is None:
-                    infra.append((name, t, rec["exception"] or "no reward"))
-                    vals.append(0.0)
-                    continue
-                if rec["exception"] in INFRA_EXCEPTIONS:
-                    infra.append((name, t, rec["exception"]))
-                vals.append(float(rec["reward"]))
-            scores.append(sum(vals) / len(tasks))
-        summary[side] = {"runs": dict(zip(runs, scores)), "scores": scores, "infra": infra}
+                    excluded.append((name, t, "missing result", "-"))
+                elif rec["exception"] in INFRA_EXCEPTIONS:
+                    excluded.append((name, t, rec["exception"], os.path.relpath(rec["trial"], root)))
+                elif rec["reward"] is None:
+                    excluded.append((name, t, rec["exception"] or "no reward", os.path.relpath(rec["trial"], root)))
+                else:
+                    vals.append(float(rec["reward"]))
+            counts.append(len(vals))
+            scores.append(sum(vals) / len(vals) if vals else float("nan"))
+            if len(vals) < len(tasks):
+                incomplete.append((side, name, len(vals)))
+        summary[side] = {"scores": scores, "counts": counts}
         m = st.mean(scores) if scores else float("nan")
-        print(f"{side:9s} runs={[round(s, 4) for s in scores]}  mean={m:.4f} ± {sem(scores):.4f} (sample SEM)")
-        for run, t, why in infra:
-            print(f"   infra/no-reward: run={run} task={t} ({why})")
+        runs_txt = ", ".join(f"{n}={s:.4f} ({c}/{len(tasks)})" for n, s, c in zip(runs, scores, counts))
+        print(f"{side:9s} {runs_txt}  mean={m:.4f} ± {sem(scores):.4f} (sample SEM)")
+        for run, t, why, trial in excluded:
+            print(f"   excluded (infra): run={run} task={t} ({why}) trial={trial}")
 
     o, h = summary["original"]["scores"], summary["harbor"]["scores"]
     if o and h:
+        if incomplete:
+            print("\nWARNING: INCOMPLETE runs: run means are over valid trials only, so these runs "
+                  "cover different task sets; re-run the excluded trials before treating parity as final:")
+            for side, run, n in incomplete:
+                print(f"   {side}/{run}: {n}/{len(tasks)} valid")
         overlap = max(o) >= min(h) and max(h) >= min(o)
-        print(f"\nrange overlap (ADP-PARITY): {'MATCH' if overlap else 'NO MATCH'}  "
+        print(f"\nrange overlap (ADP-PARITY): {'MATCH' if overlap else 'NO MATCH'}"
+              f"{' (INCOMPLETE)' if incomplete else ''}  "
               f"original=[{min(o):.4f}, {max(o):.4f}] harbor=[{min(h):.4f}, {max(h):.4f}]")
         if len(o) < 2 or len(h) < 2:
             print("note: fewer than 2 runs on a side; SEM undefined, parity not yet claimable")
@@ -106,7 +136,8 @@ def main(root: str) -> None:
     for t in tasks:
         cols = []
         for side in ("original", "harbor"):
-            v = [r[t]["reward"] for r in sides[side].values() if t in r and r[t]["reward"] is not None]
+            v = [r[t]["reward"] for r in sides[side].values()
+                 if t in r and r[t]["reward"] is not None and r[t]["exception"] not in INFRA_EXCEPTIONS]
             cols.append(f"{st.mean(v):.3f} (n={len(v)})" if v else "   —   ")
         print(f"  {t:54s} {cols[0]:>14s} | {cols[1]:>14s}")
 
@@ -117,6 +148,8 @@ def main(root: str) -> None:
         "original": fmt(o), "harbor": fmt(h),
         "original_runs": [round(x, 6) for x in o], "harbor_runs": [round(x, 6) for x in h],
     }, indent=2))
+    print("valid trials per run: original", summary["original"]["counts"],
+          "harbor", summary["harbor"]["counts"], f"(of {len(tasks)})")
 
 
 if __name__ == "__main__":

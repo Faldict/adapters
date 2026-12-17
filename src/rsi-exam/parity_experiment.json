@@ -7,8 +7,8 @@
     "adapted_benchmark_size": 35,
     "parity_benchmark_size": 22,
     "number_of_runs": 3,
-    "notes": "Parity split (--split parity): the 22 public tasks needing no GPU/TPU and no task-side LLM key. Both sides ran concurrently on one Linux host (64 vCPU) with Harbor 0.27.0, Docker 29.10.1, dataset revision 66f54935, upstream protocol aiming-lab/RSI-Exam@085036f, claude-code 2.1.336, reasoning_effort=max, WebSearch/WebFetch disabled. Deviations applied to both sides: 3h agent window (12h upstream), $25 per-trial spend cap (hit by 17/66 original and 22/66 Harbor trials). Harbor is lower in all 3 runs (mean gap 0.034); feeder_phase_impedance_inversion is below every original run in all 3 Harbor runs although both sides used identical agent/grader images (see README). Infrastructure zeros kept in scores: model API UnknownApiError once per side (run 3), qlib_alpha_factor_icir VerifierTimeoutError once per side. Earlier attempt voided by a DNS failure under Docker 25 (both sides); total cost about $3,125 including a 6-task sanity run.",
-    "original_parity_repo": "https://github.com/aiming-lab/RSI-Exam",
+    "notes": "Parity split (--split parity): the 22 public tasks needing no GPU/TPU and no task-side LLM key. Both sides ran concurrently on one Linux host (64 vCPU) with Harbor 0.27.0, Docker 29.10.1, dataset revision 66f54935, upstream protocol aiming-lab/RSI-Exam@085036f, claude-code 2.1.336, reasoning_effort=max, WebSearch/WebFetch disabled. Deviations applied to both sides: 3h agent window (12h upstream), $25 per-trial spend cap (hit by 17/66 original and 22/66 Harbor trials). Run score = mean reward over the run's valid trials: trials whose exception is an infrastructure error (INFRA_EXCEPTIONS in parity/score_parity.py), or with no verifier reward, are excluded rather than counted as 0; budget-cap stops, agent timeouts and other scored agent failures count. Valid trials per run: original 22/22/20, Harbor 21/22/21 (runs 1/2/3; 3 runs incomplete). Excluded (4): original run3 qlib_alpha_factor_icir (VerifierTimeoutError) and roadef_glass_cutting (UnknownApiError); Harbor run1 qlib_alpha_factor_icir (VerifierTimeoutError) and run3 bbo_noisy_continuous (UnknownApiError). These will be re-run keeping the original attempts, accepting whatever the re-run scores. Harbor is lower on average (gap 0.035; lower in runs 2-3, higher in run 1); feeder_phase_impedance_inversion is below every original run in all 3 Harbor runs although both sides used identical agent/grader images (see README). Earlier attempt voided by a DNS failure under Docker 25 (both sides); total cost about $3,125 including a 6-task sanity run.",
+    "original_parity_repo": "https://github.com/aiming-lab/RSI-Exam/tree/085036f6efabe2db832332b1de87fffffb913e87",
     "adapter_pr": [
       "https://github.com/harbor-framework/adapters/pull/148"
     ],
@@ -20,17 +20,17 @@
       {
         "benchmark_name": "RSI-Exam",
         "metric": "mean normalized hidden-set score",
-        "original": "0.4827 ± 0.0145",
-        "harbor": "0.4490 ± 0.0187",
+        "original": "0.4978 ± 0.0036",
+        "harbor": "0.4633 ± 0.0214",
         "original_runs": [
           0.490836,
           0.502729,
-          0.454436
+          0.499876
         ],
         "harbor_runs": [
-          0.482937,
+          0.505934,
           0.445611,
-          0.418468
+          0.438395
         ]
       }
     ]
