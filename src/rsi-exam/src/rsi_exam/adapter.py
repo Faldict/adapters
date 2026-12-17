@@ -236,6 +236,17 @@ class RSIExamAdapter:
         else:
             self.source_dir = None
             available = self._list_remote_tasks()
+        if not available:
+            where = (
+                f"--source-dir {self.source_dir}"
+                if self.source_dir is not None
+                else f"hf://datasets/{self.repo_id}@{self.revision}"
+            )
+            raise ValueError(
+                f"No tasks found in {where}: expected top-level <task_id>/task.toml "
+                "directories (the RSI-Exam 0.1 layout). RSI-Exam 1.0 stores tasks under "
+                "tasks/<task_id>/, which this adapter does not support."
+            )
 
         self.selected = self._select(available)
         if self.source_dir is None and self.selected:
@@ -280,6 +291,11 @@ class RSIExamAdapter:
                     f"Parity task(s) not found in the source: {', '.join(missing)}"
                 )
             selected = [name for name in selected if name in PARITY_TASKS]
+        if not selected and self.limit != 0:
+            raise ValueError(
+                "The selection is empty: none of the requested --task-ids are in the "
+                f"{self.split!r} split."
+            )
         if self.limit is not None:
             selected = selected[: self.limit]
         return selected
@@ -377,6 +393,11 @@ class RSIExamAdapter:
             if placeholder:
                 summary.placeholder_oracle.append(task_id)
 
+        if self.selected and not summary.generated and not summary.skipped_existing:
+            raise RuntimeError(
+                f"No tasks generated: all {len(self.selected)} selected task(s) are "
+                f"missing required files ({', '.join(REQUIRED_TASK_FILES)})."
+            )
         logger.info(
             "Generated %d task(s) in %s (skipped existing: %d, invalid: %d, "
             "no upstream oracle: %d)",

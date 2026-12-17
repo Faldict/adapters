@@ -70,18 +70,20 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    adapter = RSIExamAdapter(
-        args.output_dir,
-        overwrite=args.overwrite,
-        limit=args.limit,
-        task_ids=args.task_ids,
-        split=args.split,
-        source_dir=args.source_dir,
-        repo_id=args.repo_id,
-        revision=args.revision,
-    )
-
-    adapter.run()
+    try:
+        adapter = RSIExamAdapter(
+            args.output_dir,
+            overwrite=args.overwrite,
+            limit=args.limit,
+            task_ids=args.task_ids,
+            split=args.split,
+            source_dir=args.source_dir,
+            repo_id=args.repo_id,
+            revision=args.revision,
+        )
+        adapter.run()
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        raise SystemExit(f"error: {exc}") from exc
 
 
 if __name__ == "__main__":
