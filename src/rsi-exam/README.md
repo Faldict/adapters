@@ -277,7 +277,7 @@ Per-run score = mean of `verifier/reward.json` → `reward` over the run's valid
 
 Cost: about $3,208 in total (sanity check 6 tasks × 1 run × 2 sides: $218; full runs: original $1,415, Harbor $1,492; 4 recovery trials: $83). The 8 diagnostic `feeder_phase_impedance_inversion` trials cost a further $196.
 
-Links: original benchmark [aiming-lab/RSI-Exam@085036f](https://github.com/aiming-lab/RSI-Exam/tree/085036f6efabe2db832332b1de87fffffb913e87) · tasks [🤗 RSI-Exam/RSI-Exam-0.1@66f54935](https://huggingface.co/datasets/RSI-Exam/RSI-Exam-0.1/tree/66f54935eaa576e27dae446f74c2ce17875c14da) · adapter PR [#148](https://github.com/harbor-framework/adapters/pull/148) · parity results [parity-experiments discussion #361](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/361) · dataset PR: pending.
+Links: original benchmark [aiming-lab/RSI-Exam@085036f](https://github.com/aiming-lab/RSI-Exam/tree/085036f6efabe2db832332b1de87fffffb913e87) · tasks [🤗 RSI-Exam/RSI-Exam-0.1@66f54935](https://huggingface.co/datasets/RSI-Exam/RSI-Exam-0.1/tree/66f54935eaa576e27dae446f74c2ce17875c14da) · adapter PR [#148](https://github.com/harbor-framework/adapters/pull/148) · parity results [parity-experiments discussion #361](https://huggingface.co/datasets/harborframework/parity-experiments/discussions/361) (blocked by the Hub's per-repo file limit; pinned mirror of the packed bundle: [🤗 Rand0mTurt1e/rsi-exam-parity-0.1@cae224d](https://huggingface.co/datasets/Rand0mTurt1e/rsi-exam-parity-0.1/tree/cae224d787b7fa33818967a7bcc4c7abc5e46379/adapters/rsi-exam)) · dataset PR: pending.
 
 ## Notes & Caveats
 
