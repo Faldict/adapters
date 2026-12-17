@@ -2,6 +2,7 @@
 """Score RSI-Exam parity runs and check the adapter contract's overlap criterion.
 
     score_parity.py ~/work/jobs/parity/full          # expects <side>/<run>/<job>/<trial>/result.json
+    score_parity.py ~/work/jobs/parity/full --recovery ~/work/jobs/parity/rerun
 
 Per-run score = mean hidden-set reward over the run's *valid* trials. Genuine agent
 outcomes keep whatever the verifier scored: agent timeouts, the per-trial spend cap
@@ -13,6 +14,12 @@ Excluded trials are listed with their trial directory, each run's valid count is
 printed, and any run with exclusions is flagged INCOMPLETE before the overlap verdict.
 Nothing is silently dropped or retried. Mean and *sample* SEM are computed from the
 per-run scores.
+
+Recovery (--recovery DIR, layout <side>/<run>[-<suffix>]/<job>/<trial>/result.json):
+a re-run of an excluded slot, with the same configuration, fills that slot whatever it
+scores. A recovery result never replaces a valid trial, and a recovery that itself
+fails for an infrastructure reason leaves the slot excluded. Each original attempt
+stays on disk and is listed next to its recovery.
 """
 
 from __future__ import annotations
@@ -74,11 +81,34 @@ def load_run(run_dir: str) -> dict[str, dict]:
     return out
 
 
+def is_valid(rec: dict | None) -> bool:
+    return rec is not None and rec["exception"] not in INFRA_EXCEPTIONS and rec["reward"] is not None
+
+
+def apply_recovery(sides: dict, rec_root: str) -> list[tuple]:
+    log = []
+    for side, runs in sides.items():
+        for rdir in sorted(glob.glob(os.path.join(rec_root, side, "*"))):
+            if not os.path.isdir(rdir):
+                continue
+            run = os.path.basename(rdir).split("-")[0]
+            if run not in runs:
+                sys.exit(f"recovery {rdir}: no run {run!r} on side {side}")
+            for task, rec in load_run(rdir).items():
+                old = runs[run].get(task)
+                if is_valid(old):
+                    sys.exit(f"recovery {rdir}: {task} already valid in {side}/{run}; refusing to replace")
+                if is_valid(rec):
+                    runs[run][task] = rec
+                log.append((side, run, task, old, rec))
+    return log
+
+
 def sem(xs: list[float]) -> float:
     return st.stdev(xs) / math.sqrt(len(xs)) if len(xs) >= 2 else float("nan")
 
 
-def main(root: str) -> None:
+def main(root: str, rec_root: str | None = None) -> None:
     sides = {}
     for side in ("original", "harbor"):
         runs = {}
@@ -86,6 +116,16 @@ def main(root: str) -> None:
             if os.path.isdir(run_dir):
                 runs[os.path.basename(run_dir)] = load_run(run_dir)
         sides[side] = runs
+
+    if rec_root:
+        print(f"recovery results from {rec_root}:")
+        for side, run, task, old, rec in apply_recovery(sides, rec_root):
+            was = (old or {}).get("exception") or "missing result"
+            now = "kept excluded" if not is_valid(rec) else f"reward={float(rec['reward']):.4f}"
+            print(f"   {side}/{run} {task}: original attempt {was} "
+                  f"({os.path.relpath(old['trial'], root) if old else '-'}) -> recovery {now} "
+                  f"({os.path.relpath(rec['trial'], rec_root)})")
+        print()
 
     tasks = sorted({t for runs in sides.values() for run in runs.values() for t in run})
     if not tasks:
@@ -102,9 +142,9 @@ def main(root: str) -> None:
                 if rec is None:
                     excluded.append((name, t, "missing result", "-"))
                 elif rec["exception"] in INFRA_EXCEPTIONS:
-                    excluded.append((name, t, rec["exception"], os.path.relpath(rec["trial"], root)))
+                    excluded.append((name, t, rec["exception"], rec["trial"]))
                 elif rec["reward"] is None:
-                    excluded.append((name, t, rec["exception"] or "no reward", os.path.relpath(rec["trial"], root)))
+                    excluded.append((name, t, rec["exception"] or "no reward", rec["trial"]))
                 else:
                     vals.append(float(rec["reward"]))
             counts.append(len(vals))
@@ -153,4 +193,10 @@ def main(root: str) -> None:
 
 
 if __name__ == "__main__":
-    main(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/work/jobs/parity/full"))
+    args = sys.argv[1:]
+    rec = None
+    if "--recovery" in args:
+        i = args.index("--recovery")
+        rec = os.path.expanduser(args[i + 1])
+        del args[i:i + 2]
+    main(os.path.expanduser(args[0] if args else "~/work/jobs/parity/full"), rec)
