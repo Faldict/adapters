@@ -2,7 +2,8 @@
 #   harbor run -c src/rsi-exam/run_rsi-exam.yaml
 #
 # Default: oracle agent (environment build + sealed-grader smoke test; see README —
-# 11 tasks install the upstream reference, 24 keep the shipped baseline).
+# 10 tasks install the upstream reference via its solve.sh, 2 install a shipped
+# reference method, 23 keep the shipped baseline, incl. qec_decoder_arena).
 #
 # For real agents, RSI-Exam applies its autoresearch protocol at run time, exactly
 # as upstream does (github.com/aiming-lab/RSI-Exam @ 085036f, RSI-Exam 0.1, "Quick Start"):
