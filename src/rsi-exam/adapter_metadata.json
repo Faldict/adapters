@@ -36,7 +36,7 @@
         "adapted_benchmark_size": 35,
         "parity_benchmark_size": 22,
         "parity_sampling_rate": 0.6286,
-        "registry_benchmark_size": null,
+        "registry_benchmark_size": 35,
         "added_agents": [
           "None"
         ],
