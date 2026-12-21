@@ -14,6 +14,16 @@ from .adapter import DEFAULT_REPO_ID, DEFAULT_REVISION, SPLITS, RSIExamAdapter
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parents[4] / "datasets" / "rsi-exam"
 
 
+def _is_download_error(exc: Exception) -> bool:
+    if isinstance(exc, OSError):
+        return True
+    return type(exc).__module__.split(".")[0] in {
+        "huggingface_hub",
+        "httpx",
+        "requests",
+    }
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     for noisy in ("httpx", "huggingface_hub"):
@@ -84,6 +94,15 @@ def main() -> None:
         adapter.run()
     except (ValueError, FileNotFoundError, RuntimeError) as exc:
         raise SystemExit(f"error: {exc}") from exc
+    except Exception as exc:
+        # Download failures (network, auth, missing repo or revision) come from
+        # huggingface_hub and its HTTP client; report them without a traceback.
+        if _is_download_error(exc):
+            raise SystemExit(
+                f"error: could not download {args.repo_id}@{args.revision}: "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
+        raise
 
 
 if __name__ == "__main__":

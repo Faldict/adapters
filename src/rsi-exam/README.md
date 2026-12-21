@@ -1,4 +1,4 @@
-## RSI-Exam → Harbor Adapter
+# RSI-Exam → Harbor Adapter
 
 ## Overview
 
@@ -29,6 +29,7 @@ Grading uses two images with a sealed boundary between them: the agent's contain
   - `qec_decoder_arena`: the upstream script is replaced by the baseline placeholder. It defaults to a `baseline` anchor folder that isn't in the release, so it exits 1; its `sota` anchor needs `chromobius`, which isn't installed, and upstream notes it "only runs author-side".
 
   Two tasks without an upstream `solve.sh` ship a reference method that runs offline in the task as shipped: `device_iv_regime_extrapolation` (`solution/methods/reference`) and `feeder_phase_impedance_inversion` (`solution/methods/sota`). For these the adapter generates a `solve.sh` that copies the reference into `/app/methods/main`, the same way the upstream scripts install theirs. Both score 0.60. The remaining 23 tasks get `task-template/solution/solve.sh`, which leaves the shipped baseline in place (see Notes & Caveats). The fixes are in `ORACLE_APPENDS`, `REFERENCE_ORACLES` and `PLACEHOLDER_ORACLE_OVERRIDES` in `adapter.py`.
+- **`task-template/` is a structural reference.** Its `task.toml`, `instruction.md`, `environment/` and `tests/` files are never emitted: every generated task uses upstream's own files. Only `task-template/solution/solve.sh` (the baseline placeholder) is written into tasks. The template's `task.toml` mirrors upstream's `schema_version = "1.3"` field, which all 35 upstream tasks use and the adapter copies verbatim.
 - **Upstream run protocol vendored:** `src/rsi_exam/protocol/` holds the unmodified upstream `autoresearch.j2` (prompt template), `autoresearch.md`, `budget.py` and `mount.yaml`, from `aiming-lab/RSI-Exam@085036f`. These are applied at run time with `prompt_template_path` and `extra_docker_compose`, the same way upstream runs the benchmark. Harbor's rendering of `autoresearch.j2` around each task's `instruction.md` therefore produces exactly the upstream prompt.
 - **Local source:** `--source-dir` converts a local copy of the dataset instead of downloading it. For example, it can convert the full 88-task suite if the authors provide it.
 - **No custom agents** are needed. Upstream supports Harbor's `codex`, `claude-code`, `qwen-coder`, `antigravity-cli` and `grok-build` agents.
@@ -71,7 +72,7 @@ src/rsi-exam/
     │   ├── budget.py
     │   ├── mount.yaml
     │   └── SOURCE.md
-    └── task-template/            # structural reference; only solution/solve.sh is rendered
+    └── task-template/            # structural reference; only solution/solve.sh is ever emitted
         ├── task.toml
         ├── instruction.md
         ├── environment/Dockerfile
@@ -83,7 +84,7 @@ src/rsi-exam/
 
 ### Running with Datasets Registry
 
-After the dataset is published. The registry dataset holds 33 of the 35 tasks: `roadef_glass_cutting` and `warehouse_robot_macro_routing` are left out, and `legal_matter_caseload_regulatory` may not build from the registry copy (see "The registry dataset holds 33 of the 35 tasks" in Notes & Caveats). Generate those three with the adapter instead:
+After the dataset is published. The registry dataset holds 33 of the 35 tasks: `roadef_glass_cutting` and `warehouse_robot_macro_routing` are left out, and `legal_matter_caseload_regulatory` may not build from the registry copy (see "The registry dataset holds 33 of the 35 tasks" in Notes & Caveats). Generate those three with the adapter instead. For the others:
 
 ```bash
 # Oracle (environment build + sealed-grader smoke test)
