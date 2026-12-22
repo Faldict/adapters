@@ -56,6 +56,7 @@ REQUIRED_TASK_FILES = (
 NON_TASK_ENTRIES = {"assets", "README.md", "LICENSE", ".gitattributes"}
 
 TEMPLATE_DIR = Path(__file__).parent / "task-template"
+VERIFIER_FIXES_DIR = Path(__file__).parent / "verifier-fixes"
 # Hidden staging dirs inside output_dir; never visible as tasks once a run ends.
 STAGING_PREFIX = ".rsi-exam-staging."
 
@@ -122,6 +123,16 @@ ORACLE_APPENDS = {
         '(cd /app/methods/main && python3 -c "import solver; solver._build()")\n'
         'echo "[oracle] prebuilt reference binary for the unprivileged grader"\n'
     ),
+}
+
+# Verifier files replaced by a hardened copy from verifier-fixes/<task_id>/ (see
+# verifier-fixes/SOURCE.md). This is the adapter's only change outside solution/ and
+# [task].name. It closes a hole that lets a submission read the sealed labels; it does
+# not change the scoring formula, anchors or data.
+VERIFIER_FIXES = {
+    # RSI-Exam 0.1 runs the submission as root next to eval_truth.npz. Upstream's own
+    # fix (RSI-Exam 1.0) runs it as nobody with /tests readable by root only.
+    "qec_decoder_arena": ("tests/grade.py", "tests/Dockerfile"),
 }
 
 _NAME_LINE_RE = re.compile(r"""^(\s*name\s*=\s*)(["']).*?\2(\s*(?:#.*)?)$""")
@@ -454,6 +465,13 @@ class RSIExamAdapter:
         parsed = tomllib.loads(toml_path.read_text())
         if parsed.get("task", {}).get("name") != new_name:
             raise RuntimeError(f"Failed to set [task].name in {toml_path}")
+
+        for rel in VERIFIER_FIXES.get(task_id, ()):
+            fixed = VERIFIER_FIXES_DIR / task_id / rel
+            target = dst / rel
+            if not fixed.is_file() or not target.is_file():
+                raise RuntimeError(f"{task_id}: cannot apply verifier fix to {rel}")
+            shutil.copyfile(fixed, target)
 
         placeholder = False
         solve = dst / "solution" / "solve.sh"
