@@ -126,13 +126,21 @@ ORACLE_APPENDS = {
 }
 
 # Verifier files replaced by a hardened copy from verifier-fixes/<task_id>/ (see
-# verifier-fixes/SOURCE.md). This is the adapter's only change outside solution/ and
-# [task].name. It closes a hole that lets a submission read the sealed labels; it does
+# verifier-fixes/SOURCE.md). This is the adapter's only change to a
+# sealed grader. It closes a hole that lets a submission read the sealed labels; it does
 # not change the scoring formula, anchors or data.
 VERIFIER_FIXES = {
     # RSI-Exam 0.1 runs the submission as root next to eval_truth.npz. Upstream's own
     # fix (RSI-Exam 1.0) runs it as nobody with /tests readable by root only.
     "qec_decoder_arena": ("tests/grade.py", "tests/Dockerfile"),
+}
+
+# Top-level build contexts moved into environment/. Harbor's packager collects only
+# environment/, tests/, solution/ and the top-level files, so a sidecar built from
+# ../<dir> cannot be built from a registry copy. Contents are unchanged, and the agent
+# image must not COPY the moved directory (it can hold rubrics hidden from the agent).
+RELOCATED_BUILD_CONTEXTS = {
+    "legal_matter_caseload_regulatory": "grader",
 }
 
 _NAME_LINE_RE = re.compile(r"""^(\s*name\s*=\s*)(["']).*?\2(\s*(?:#.*)?)$""")
@@ -145,6 +153,19 @@ class GenerationSummary:
     skipped_existing: list[str]
     invalid: list[str]
     placeholder_oracle: list[str]
+
+
+def relocate_build_context(task_dir: Path, name: str) -> None:
+    """Move ``<task>/<name>/`` to ``environment/<name>/`` and repoint its compose build."""
+    source, target = task_dir / name, task_dir / "environment" / name
+    compose = task_dir / "environment" / "docker-compose.yaml"
+    text = compose.read_text()
+    if not source.is_dir() or target.exists():
+        raise RuntimeError(f"{task_dir.name}: cannot move {name}/ into environment/")
+    if text.count(f"context: ../{name}\n") != 1:
+        raise RuntimeError(f"{task_dir.name}: expected one 'context: ../{name}' build")
+    source.rename(target)
+    compose.write_text(text.replace(f"../{name}", f"./{name}"))
 
 
 def render_reference_oracle(task_id: str, reference_dir: str) -> str:
@@ -465,6 +486,9 @@ class RSIExamAdapter:
         parsed = tomllib.loads(toml_path.read_text())
         if parsed.get("task", {}).get("name") != new_name:
             raise RuntimeError(f"Failed to set [task].name in {toml_path}")
+
+        if task_id in RELOCATED_BUILD_CONTEXTS:
+            relocate_build_context(dst, RELOCATED_BUILD_CONTEXTS[task_id])
 
         for rel in VERIFIER_FIXES.get(task_id, ()):
             fixed = VERIFIER_FIXES_DIR / task_id / rel
